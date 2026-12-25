@@ -11,14 +11,37 @@ import {remember,recall,crop,recognise} from './gemini.js'
 let apiKey='',saved=false,cloud=false,storageError=false
 const ready=recall().then(k=>{apiKey=k;saved=!!k;cloud=saved&&read('geminiEnabled',true)}).catch(()=>storageError=true)
 function modeLabel(){
- $('ai').textContent=cloud?'Gemini · On':'Gemini AI'
+ $('ai').textContent=cloud?'Gemini 3.8 · On':'Gemini AI'
  $('profile').textContent=cloud?'No training needed':templates?'Piece profile saved':'Local scan needs setup'
  $('train').hidden=cloud
  $('train').style.display=cloud?'none':''
 }
 $('ai').onclick=async()=>{
  await ready
- pop('Gemini scanner','<p>Read a board without teaching the pieces. Each time you tap Send to Gemini, the selected board area goes to Google. API charges may apply. Stockfish runs locally.</p><label for=secret>Gemini API key</label><input type=password id=secret autocomplete=off autocapitalize=none spellcheck=false style="display:block;width:100%;padding:12px;background:#111115;border:1px solid #777;border-radius:10px;margin:8px 0 14px" placeholder="'+(apiKey?'Leave blank to keep current key':'Enter a new key')+'"><label><input id=keep type=checkbox '+(saved?'checked':'')+'> Remember on this device</label><p>Use only on a trusted device. Scripts on this site can access a saved key. Clearing site data removes it.</p><button id=enable class="wide primary">Use Gemini</button><div class="row tools"><button id=local>Use local scanner</button><button id=forgetKey>Forget key</button></div><small role=status id=notice></small>')
+ pop('Gemini 3.8 Flash','<p>Read a board without teaching the pieces. Each time you tap Send to Gemini, the selected board area goes to Google. API charges may apply. Stockfish runs locally.</p><label for=secret>Gemini API key</label><input type=password id=secret autocomplete=off autocapitalize=none spellcheck=false style="display:block;width:100%;padding:12px;background:#111115;border:1px solid #777;border-radius:10px;margin:8px 0 14px" placeholder="'+(apiKey?'Leave blank to keep current key':'Enter a new key')+'"><label><input id=keep type=checkbox '+(saved?'checked':'')+'> Remember on this device</label><p>Use only on a trusted device. Scripts on this site can access a saved key. Clearing site data removes it.</p><button id=enable class="wide primary">Use Gemini</button><div class="row tools"><button id=local>Use local scanner</button><button id=forgetKey>Forget key</button></div><button class=wide id=testScan>Test scanner</button><small>One Gemini request using a built-in sample board. API charges may apply.</small><p role=status id=notice></p>')
+ $('testScan').onclick=async()=>{
+  const key=$('secret').value.trim()||apiKey,note=$('notice'),button=$('testScan')
+  if(!key)return note.textContent='Enter a key first.'
+  const controller=new AbortController(),stop=()=>controller.abort(),timer=setTimeout(stop,60000)
+  modal.addEventListener('close',stop,{once:true})
+  button.disabled=true;note.textContent='Testing Gemini 3.8 Flash…'
+  try{
+   const sample='r.bq.rk.ppp..ppp..np.n....b.p.....B.P.....NP.N..PPP..PPPR.BQ.RK.'
+   const canvas=document.createElement('canvas')
+   canvas.width=canvas.height=800
+   const ctx=canvas.getContext('2d')
+   await Promise.all([...sample].map(async(p,i)=>{
+    const x=i%8*100,y=(i>>3)*100
+    ctx.fillStyle=(i+(i>>3))%2?'#769656':'#eeeed2'
+    ctx.fillRect(x,y,100,100)
+    if(p!=='.'){const im=new Image();im.src=src(p);await im.decode();ctx.drawImage(im,x+4,y+4,92,92)}
+   }))
+   const result=await recognise(key,canvas.toDataURL('image/jpeg',.94).split(',')[1],controller.signal)
+   const hits=result.board.filter((p,i)=>p===sample[i]).length
+   note.textContent='Gemini responded. '+hits+'/64 sample squares correct. '+(hits===64?'Check real photos before analysis.':'Review misread pieces carefully.')
+  }catch(e){note.textContent=e.name==='AbortError'?'Test cancelled or timed out.':e.name==='Error'?e.message:'Test failed. Check your connection.'}
+  finally{clearTimeout(timer);modal.removeEventListener('close',stop);button.disabled=false}
+ }
  if(storageError)$('notice').textContent='Saved key unavailable. You can use a key for this session.'
  $('local').onclick=()=>{cloud=false;save('geminiEnabled',false);modeLabel();modal.close()}
  async function update(forget){
