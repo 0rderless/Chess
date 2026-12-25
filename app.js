@@ -6,25 +6,54 @@ function read(k,f){try{return JSON.parse(localStorage.getItem(k))??f}catch{retur
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('Storage unavailable. Changes will only last this session.')}}
 const start='rnbqkbnrpppppppp'+'.'.repeat(32)+'PPPPPPPPRNBQKBNR',name=c=>c==='w'?'White':'Black',sq=i=>'abcdefgh'[i%8]+(8-(i>>3)),idx=s=>(8-Number(s[1]))*8+'abcdefgh'.indexOf(s[0]),src=p=>(p===p.toUpperCase()?'w':'b')+p.toLowerCase()+'.svg',pieces={k:'King',q:'Queen',r:'Rook',b:'Bishop',n:'Knight',p:'Pawn'}
 let side=read('side','w'),bottom=side,turn=side,B=[...start],rights='KQkq',ep='-',warnings=[],templates=read('templates',null),history=read('games',[]),lines=[],worker,selected=0,training=false
-function load(fen,title){let g=new Chess(fen);B=g.board().flat().map(p=>!p?'.':p.color==='w'?p.type.toUpperCase():p.type);[,turn,rights,ep]=g.fen().split(' ');warnings=[];change(title)}
-import {remember,recall,crop,recognise} from './gemini.js'
+let scanned=false,unclear=false
+function orientPhoto(board,marks,choice,hint,previous){
+ let strength=0,total=0
+ board.forEach((p,i)=>{
+  if(p==='.')return
+  const weight=({p:1.6,k:2,r:1.2})[p.toLowerCase()]||.6
+  strength+=((i>>3)-3.5)*(p===p.toUpperCase()?1:-1)*weight
+  total+=weight
+ })
+ const explicit=choice==='b'||choice==='w'
+ const known=hint==='b'||hint==='w'
+ const unsure=!explicit&&!known&&(total<6||Math.abs(strength)<total*.55)
+ const color=explicit?choice:known?hint:unsure?previous:strength<0?'b':'w'
+ return {color,unsure,position:color==='b'?[...board].reverse():board,marks:color==='b'?marks.map(i=>63-i):marks}
+}
+function setPhoto(board,marks,hint){
+ const photo=orientPhoto(board,marks,$('orientation').value,hint,side)
+ scanned=true;unclear=photo.unsure
+ B=photo.position;warnings=photo.marks;turn=bottom=side=photo.color
+ save('side',side);rights=B.join('')===start?'KQkq':'-';ep='-'
+}
+function load(fen,title){let g=new Chess(fen);scanned=unclear=false;B=g.board().flat().map(p=>!p?'.':p.color==='w'?p.type.toUpperCase():p.type);[,turn,rights,ep]=g.fen().split(' ');warnings=[];change(title)}
+import {remember,recall,crop,recognise,monthlyUsage} from './gemini.js'
 let apiKey='',saved=false,cloud=false,storageError=false
 const ready=recall().then(k=>{apiKey=k;saved=!!k;cloud=saved&&read('geminiEnabled',true)}).catch(()=>storageError=true)
 function modeLabel(){
- $('ai').textContent=cloud?'Gemini 3.8 · On':'Gemini AI'
+ $('ai').textContent=cloud?'Flash-Lite · On':'Gemini AI'
  $('profile').textContent=cloud?'No training needed':templates?'Piece profile saved':'Local scan needs setup'
  $('train').hidden=cloud
  $('train').style.display=cloud?'none':''
 }
 $('ai').onclick=async()=>{
  await ready
- pop('Gemini 3.8 Flash','<p>Read a board without teaching the pieces. Each time you tap Send to Gemini, the selected board area goes to Google. API charges may apply. Stockfish runs locally.</p><label for=secret>Gemini API key</label><input type=password id=secret autocomplete=off autocapitalize=none spellcheck=false style="display:block;width:100%;padding:12px;background:#111115;border:1px solid #777;border-radius:10px;margin:8px 0 14px" placeholder="'+(apiKey?'Leave blank to keep current key':'Enter a new key')+'"><label><input id=keep type=checkbox '+(saved?'checked':'')+'> Remember on this device</label><p>Use only on a trusted device. Scripts on this site can access a saved key. Clearing site data removes it.</p><button id=enable class="wide primary">Use Gemini</button><div class="row tools"><button id=local>Use local scanner</button><button id=forgetKey>Forget key</button></div><button class=wide id=testScan>Test scanner</button><small>One Gemini request using a built-in sample board. API charges may apply.</small><p role=status id=notice></p>')
+ pop('Gemini 3.5 Flash-Lite','<p>Read a board without teaching the pieces. Each time you tap Send to Gemini, the selected board area goes to Google. API charges may apply. Stockfish runs locally.</p><label for=secret>Gemini API key</label><input type=password id=secret autocomplete=off autocapitalize=none spellcheck=false style="display:block;width:100%;padding:12px;background:#111115;border:1px solid #777;border-radius:10px;margin:8px 0 14px" placeholder="'+(apiKey?'Leave blank to keep current key':'Enter a new key')+'"><label><input id=keep type=checkbox '+(saved?'checked':'')+'> Remember on this device</label><p>Use only on a trusted device. Scripts on this site can access a saved key. Clearing site data removes it.</p><button id=enable class="wide primary">Use Gemini</button><div class="row tools"><button id=local>Use local scanner</button><button id=forgetKey>Forget key</button></div><button class=wide id=testScan>Test scanner</button><small>One Gemini request using a built-in sample board. API charges may apply.</small><p role=status id=notice></p><strong id=usage></strong><p>Device count for this key, including failed attempts. The target is 1,000. Check for at least 36 requests per day for Gemini 3.5 Flash-Lite. <a href="https://aistudio.google.com/rate-limit" target=_blank rel=noreferrer>Check Google limits</a></p>')
+ async function displayUsage(){
+  const el=$('usage'),k=$('secret').value.trim()||apiKey
+  if(!k){el.textContent='Enter a key to track monthly requests.';return}
+  const stats=await monthlyUsage(k)
+  el.textContent=stats?(stats.scans+stats.tests).toLocaleString()+' / 1,000 requests this month · '+stats.scans+' scans · '+stats.tests+' tests':'Usage tracking unavailable'
+ }
+ displayUsage()
+ $('secret').onchange=displayUsage
  $('testScan').onclick=async()=>{
   const key=$('secret').value.trim()||apiKey,note=$('notice'),button=$('testScan')
   if(!key)return note.textContent='Enter a key first.'
   const controller=new AbortController(),stop=()=>controller.abort(),timer=setTimeout(stop,60000)
   modal.addEventListener('close',stop,{once:true})
-  button.disabled=true;note.textContent='Testing Gemini 3.8 Flash…'
+  button.disabled=true;note.textContent='Testing Gemini 3.5 Flash-Lite…'
   try{
    const sample='r.bq.rk.ppp..ppp..np.n....b.p.....B.P.....NP.N..PPP..PPPR.BQ.RK.'
    const canvas=document.createElement('canvas')
@@ -36,11 +65,11 @@ $('ai').onclick=async()=>{
     ctx.fillRect(x,y,100,100)
     if(p!=='.'){const im=new Image();im.src=src(p);await im.decode();ctx.drawImage(im,x+4,y+4,92,92)}
    }))
-   const result=await recognise(key,canvas.toDataURL('image/jpeg',.94).split(',')[1],controller.signal)
+   const result=await recognise(key,canvas.toDataURL('image/jpeg',.94).split(',')[1],controller.signal,true)
    const hits=result.board.filter((p,i)=>p===sample[i]).length
    note.textContent='Gemini responded. '+hits+'/64 sample squares correct. '+(hits===64?'Check real photos before analysis.':'Review misread pieces carefully.')
   }catch(e){note.textContent=e.name==='AbortError'?'Test cancelled or timed out.':e.name==='Error'?e.message:'Test failed. Check your connection.'}
-  finally{clearTimeout(timer);modal.removeEventListener('close',stop);button.disabled=false}
+  finally{if(button===$('testScan'))displayUsage();clearTimeout(timer);modal.removeEventListener('close',stop);button.disabled=false}
  }
  if(storageError)$('notice').textContent='Saved key unavailable. You can use a key for this session.'
  $('local').onclick=()=>{cloud=false;save('geminiEnabled',false);modeLabel();modal.close()}
@@ -63,8 +92,8 @@ ready.then(modeLabel)
 function fen(){return B.join('').match(/.{8}/g).map(r=>r.replace(/\.+/g,m=>m.length)).join('/')+' '+turn+' '+(rights||'-')+' '+ep+' 0 1'}
 function change(title){worker?.terminate();worker=null;lines=[];$('results').innerHTML='<p>Analyse the position to see suggested moves and replies.</p>';$('analyse').lastChild.textContent='Analyse position';if(title)$('title').textContent=title;render()}
 function render(){
-for(let id of ['side','turn']){$(id).innerHTML='';for(let c of ['w','b']){let b=document.createElement('button');b.className=(id==='side'?side:turn)===c?'on':'';b.innerHTML='<i class="dot '+name(c).toLowerCase()+'"></i>'+name(c);b.onclick=()=>{if(id==='side'){side=bottom=c;save('side',c)}turn=c;ep='-';change()};$(id).append(b)}}
-$('status').textContent=name(turn)+' to move · '+(warnings.length?warnings.length+' to review in orange':'Tap any square to edit')
+for(let id of ['side','turn']){$(id).innerHTML='';for(let c of ['w','b']){let b=document.createElement('button');b.className=(id==='side'?side:turn)===c?'on':'';b.innerHTML='<i class="dot '+name(c).toLowerCase()+'"></i>'+name(c);b.onclick=()=>{if(id==='side'){if(scanned&&side!==c){B.reverse();warnings=warnings.map(i=>63-i);rights='-'}unclear=false;side=bottom=c;save('side',c)}turn=c;ep='-';change()};$(id).append(b)}}
+$('sideLabel').textContent=scanned?'Your colour at the bottom of the photo':'Your side';$('status').textContent=(unclear?'Check bottom colour · ':scanned&&turn===side?'Your turn · ':'')+name(turn)+' to move · '+(warnings.length?warnings.length+' to review in orange':'Tap any square to edit')
 modeLabel();$('train').textContent=templates?'Recalibrate':'Set up'
 let board=$('board');board.innerHTML=''
 for(let j=0;j<64;j++){let i=bottom==='w'?j:63-j,p=B[i],b=document.createElement('button');b.className='sq '+((j+(j>>3))%2?'dark ':'')+(warnings.includes(i)?'warn':'');b.setAttribute('aria-label',sq(i)+' '+(p==='.'?'empty':name(src(p)[0])+' '+pieces[p.toLowerCase()]));b.innerHTML=(p==='.'?'':'<img draggable=false src="'+src(p)+'" alt="">')+(j%8?'':'<span>'+sq(i)[1]+'</span>')+(j<56?'':'<span class=f>'+sq(i)[0]+'</span>');b.onclick=()=>palette(i);board.append(b)}
@@ -74,10 +103,10 @@ function palette(i){pop('Edit '+sq(i),'<div class=palette></div><button class=wi
 for(let p of 'KQRBNPkqrbnp'){let b=document.createElement('button');b.innerHTML='<img src="'+src(p)+'" alt="'+name(src(p)[0])+' '+pieces[p.toLowerCase()]+'">';b.onclick=()=>put(p);modal.querySelector('.palette').append(b)}$('empty').onclick=()=>put('.')}
 $('flip').onclick=()=>{bottom=bottom==='w'?'b':'w';render()}
 $('reset').onclick=()=>{bottom=side;load(new Chess().fen(),'Starting position')}
-$('edit').onclick=()=>{pop('Edit board','<p>Tap a square on the board to replace or remove its piece. You can also paste a FEN position below.</p><input type=text id=fen><div class="row tools"><button id=clear>Clear board</button><button class=primary id=apply>Load FEN</button></div>');$('fen').value=fen();$('apply').onclick=()=>{try{load($('fen').value.trim(),'Imported position');modal.close()}catch(e){alert(e.message)}};$('clear').onclick=()=>{B=Array(64).fill('.');rights=ep='-';warnings=[];change('Empty board');modal.close()}}
+$('edit').onclick=()=>{pop('Edit board','<p>Tap a square on the board to replace or remove its piece. You can also paste a FEN position below.</p><input type=text id=fen><div class="row tools"><button id=clear>Clear board</button><button class=primary id=apply>Load FEN</button></div>');$('fen').value=fen();$('apply').onclick=()=>{try{load($('fen').value.trim(),'Imported position');modal.close()}catch(e){alert(e.message)}};$('clear').onclick=()=>{scanned=unclear=false;B=Array(64).fill('.');rights=ep='-';warnings=[];change('Empty board');modal.close()}}
 $('more').onclick=()=>{pop('Special moves','<p>Photos can’t show whether a king or rook moved earlier. Enable only the castling rights still available.</p>'+['White kingside','White queenside','Black kingside','Black queenside'].map((s,i)=>'<label><input type=checkbox value="'+'KQkq'[i]+'" '+(rights.includes('KQkq'[i])?'checked':'')+'>'+s+'</label><br>').join('')+'<p>En passant target after a two-square pawn move</p><input type=text id=ep maxlength=2><br><br><button class="wide primary" id=apply>Save</button>');$('ep').value=ep;$('apply').onclick=()=>{let v=$('ep').value.trim()||'-';if(!/^(-|[a-h][36])$/.test(v))return alert('Enter a target such as e3 or use -');ep=v;rights=[...modal.querySelectorAll(':checked')].map(b=>b.value).join('')||'-';modal.close();change()}}
 $('historyBtn').onclick=()=>{pop('Recent positions',history.length?'<div id=list></div><button id=forget class=quiet>Clear history</button>':'<p>Analysed positions will appear here.</p>');history.forEach(h=>{let b=document.createElement('button');b.className='entry';b.textContent=name(h.f.split(' ')[1])+' · '+h.move+' · '+new Date(h.t).toLocaleDateString();b.onclick=()=>{modal.close();load(h.f,'Saved position')};$('list').append(b)});if(history.length)$('forget').onclick=()=>{history=[];save('games',history);modal.close()}}
-$('help').onclick=()=>pop('Using KnightLens','<p>For Gemini, tap Gemini AI and enter your key. For local scanning, tap Set up and photograph a standard starting position on your PC. Keep the monitor straight, with all corners visible. Align the grid to the outer squares and choose the colour nearest you.</p><p>Use Take photo for later positions with the same piece theme. Review every piece and tap squares to fix errors. Flip changes the view. Choose the turn last and check Advanced for special moves.</p><p>Use for practice and game review. Scores are from White’s perspective. Local scanning stays on this device. Gemini sends the selected board area to Google. Piece samples and recent positions stay in browser storage.</p><p>In Safari use Share, Add to Home Screen, then Open as Web App.</p><small><a href="https://github.com/nmrugg/stockfish.js/tree/v17.1.0">Stockfish.js source</a> · <a href=gpl.txt>GPL v3</a> · <a href=chess.txt>chess.js</a> · Cburnett pieces via <a href="https://github.com/lichess-org/chessground">Chessground</a> (GPL)</small>')
+$('help').onclick=()=>pop('Using KnightLens','<p>Every scanned position assumes you are at the bottom and it is your turn. Correct the bottom colour if needed. For Gemini, tap Gemini AI and enter your key. For local scanning, tap Set up and photograph a standard starting position on your PC. Keep the monitor straight, with all corners visible. Align the grid to the outer squares and choose the colour nearest you.</p><p>Use Take photo for later positions with the same piece theme. Review every piece and tap squares to fix errors. Flip changes the view. Choose the turn last and check Advanced for special moves.</p><p>Use for practice and game review. Scores are from White’s perspective. Local scanning stays on this device. Gemini sends the selected board area to Google. Piece samples and recent positions stay in browser storage.</p><p>In Safari use Share, Add to Home Screen, then Open as Web App.</p><small><a href="https://github.com/nmrugg/stockfish.js/tree/v17.1.0">Stockfish.js source</a> · <a href=gpl.txt>GPL v3</a> · <a href=chess.txt>chess.js</a> · Cburnett pieces via <a href="https://github.com/lichess-org/chessground">Chessground</a> (GPL)</small>')
 function arrow(m){
 $('arrow')?.remove();function xy(s){let i=idx(s);if(bottom==='b')i=63-i;return [i%8+.5,(i>>3)+.5]}
 let [x,y]=xy(m),[a,b]=xy(m.slice(2)),d=Math.hypot(a-x,b-y)
@@ -116,9 +145,9 @@ async function openPhoto(file){
 let im=new Image(),url=URL.createObjectURL(file);im.src=url
 try{await im.decode()}catch{return alert('Could not read the photo. Try a JPEG or PNG.')}finally{URL.revokeObjectURL(url)}
 let src=document.createElement('canvas'),scale=Math.min(1,2000/Math.max(im.width,im.height)),W=src.width=Math.round(im.width*scale),H=src.height=Math.round(im.height*scale),ctx=src.getContext('2d');ctx.drawImage(im,0,0,W,H)
-pop(training?'Starting position':'Align board','<p>Drag the four handles to the outer corners of the 64 squares. Exclude the border and labels.</p><canvas id=crop></canvas><div class="row tools"><label>Bottom of photo</label><select id=orientation><option value=w>White</option><option value=b>Black</option></select></div><p id=scanNote></p><button class="wide primary" id=read>'+(training?'Save piece profile':cloud?'Send to Gemini':'Read position')+'</button>')
+pop(training?'Starting position':'Align board','<p>Drag the four handles to the outer corners of the 64 squares. Exclude the border and labels.</p><canvas id=crop></canvas><div class="row tools"><label for=orientation>My side (bottom)</label><select id=orientation><option value=auto>Auto</option><option value=w>White</option><option value=b>Black</option></select></div><p id=scanNote></p><button class="wide primary" id=read>'+(training?'Save piece profile':cloud?'Send to Gemini':'Read position')+'</button>')
 if(cloud&&!training)$('scanNote').textContent='Only the area inside the grid goes to Google. Check the corners before sending.'
-$('orientation').value=side
+$('orientation').value=training?side:'auto';if(training)$('orientation').options[0].remove()
 let c=$('crop'),g=c.getContext('2d'),pad=Math.max(W,H)*.055;c.width=W+2*pad;c.height=H+2*pad;c.style.width=Math.min(modal.clientWidth-40,innerHeight*.5*c.width/c.height)+'px'
 let s=Math.min(W,H)*.44,P=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>[W/2+x*s,H/2+y*s]),drag=-1
 function projection(){
@@ -133,7 +162,7 @@ c.onpointermove=e=>{if(drag<0)return;let [x,y]=point(e);P[drag]=[Math.max(0,Math
 c.onlostpointercapture=()=>drag=-1;draw()
 $('read').onclick=async()=>{
 if(P.some(([x,y],i)=>{let [a,b]=P[(i+1)%4],[u,v]=P[(i+2)%4];return (a-x)*(v-y)-(b-y)*(u-x)<10000}))return alert('Align all corners in order or use a larger photo.')
-let map=projection(),data=ctx.getImageData(0,0,W,H).data,rev=$('orientation').value==='b'
+let map=projection(),data=ctx.getImageData(0,0,W,H).data,rev=training&&$('orientation').value==='b'
 if(cloud&&!training){
  const controller=new AbortController(),btn=$('read'),note=$('scanNote'),timer=setTimeout(()=>controller.abort(),60000)
  const cancel=()=>controller.abort()
@@ -143,7 +172,7 @@ if(cloud&&!training){
  try{
   const result=await recognise(apiKey,crop(data,W,H,map,rev),controller.signal)
   if(!modal.open||btn!==$('read'))return
-  B=result.board;warnings=result.warnings;turn=side;bottom=rev?'b':'w';rights=B.join('')===start?'KQkq':'-';ep='-'
+  setPhoto(result.board,result.warnings,result.bottom)
   modal.close();change('Review Gemini scan')
   if(!B.includes('K')||!B.includes('k'))$('status').textContent='Missing king · Tap a square to correct it'
   $('board').scrollIntoView({block:'nearest'})
@@ -164,7 +193,7 @@ warnings=[];B=samples.map((a,i)=>{if(energy(a)<9)return '.'
 let scores={}
 templates.forEach((b,j)=>{let p=start[j];if(p==='.')return;let score=compare(a,b);scores[p]=Math.max(scores[p]||0,score)})
 let [[p,v],[,second]]=Object.entries(scores).sort((a,b)=>b[1]-a[1]);if(v<.74||v-second<.045)warnings.push(i);return v<.29?'.':p})
-turn=side;bottom=rev?'b':'w';rights=B.join('')===start?'KQkq':'-';ep='-';modal.close();change('Scanned position');$('board').scrollIntoView({block:'nearest'})}
+setPhoto(B,warnings);modal.close();change('Scanned position');$('board').scrollIntoView({block:'nearest'})}
 }
 function energy(a){return a.reduce((s,v)=>s+v*v,0)/10000}
 function compare(a,b){let best=0,den=Math.sqrt(energy(a)*energy(b))*10000
