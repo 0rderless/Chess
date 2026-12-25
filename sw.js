@@ -1,5 +1,34 @@
-const assets=["./", "./bp.svg", "./bn.svg", "./wn.svg", "./bk.svg", "./wb.svg", "./bq.svg", "./wr.svg", "./gpl.txt", "./icon.png", "./wk.svg", "./manifest.webmanifest", "./app.js","./gemini.js", "./stockfish-17.1-lite-single-03e3232.wasm", "./stockfish-17.1-lite-single-03e3232.js", "./chess.txt", "./bb.svg", "./wq.svg", "./br.svg", "./wp.svg", "./chess.js", "./index.html"]
-const key='lens-v6'
-self.addEventListener('install',e=>e.waitUntil(caches.open(key).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())))
-self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()))
-self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(u.origin===location.origin&&assets.some(a=>new URL(a,self.registration.scope).href===u.href))e.respondWith(fetch(e.request).catch(()=>caches.open(key).then(c=>c.match(e.request))))})
+const assets=["./", "./bp.svg", "./bn.svg", "./wn.svg", "./bk.svg", "./wb.svg", "./bq.svg", "./wr.svg", "./gpl.txt", "./icon.png", "./wk.svg", "./manifest.webmanifest?v=7", "./app.js?v=7","./gemini.js?v=7", "./stockfish-17.1-lite-single-03e3232.wasm", "./stockfish-17.1-lite-single-03e3232.js", "./chess.txt", "./bb.svg", "./wq.svg", "./br.svg", "./wp.svg", "./chess.js", "./index.html"]
+const base=self.registration.scope
+const key='knightlens-v7:'+base
+const addresses=new Set(assets.map(a=>new URL(a,base).href))
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(key)
+ await cache.addAll([...addresses].map(url=>new Request(url,{cache:'reload'})))
+ await self.skipWaiting()
+})()))
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ await self.clients.claim()
+ const keys=await caches.keys()
+ for(const name of keys){
+  if(!/^lens-v[1-6]$/.test(name))continue
+  const old=await caches.open(name)
+  for(const req of await old.keys())if(req.url.startsWith(base))await old.delete(req)
+ }
+})()))
+self.addEventListener('fetch',event=>{
+ const req=event.request,u=new URL(req.url)
+ if(req.method!=='GET'||!req.url.startsWith(base))return
+ const home=req.mode==='navigate'&&[base,new URL('index.html',base).href].includes(u.origin+u.pathname)
+ if(!home&&!addresses.has(req.url))return
+ event.respondWith((async()=>{
+  const cache=await caches.open(key)
+  const fallback=home?base:req.url
+  if(!home&&/\.(wasm|svg|png)$/.test(u.pathname)){
+   const asset=await cache.match(req)
+   if(asset)return asset
+  }
+  try{return await fetch(req,{cache:'no-store'})}
+  catch(err){const saved=await cache.match(fallback);if(saved)return saved;throw err}
+ })())
+})
