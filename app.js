@@ -1,0 +1,101 @@
+import {Chess} from './chess.js'
+const $=id=>document.getElementById(id),modal=$('modal'),paths={camera:'M3 6h4l2-3h6l2 3h4v14H3z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',image:'M3 3h18v18H3z M3 17l6-6 4 4 3-3 5 5 M17 8h-1',flip:'M4 10a8 8 0 0 1 14-4l2 2V3m0 5h-5M20 14a8 8 0 0 1-14 4l-2-2v5m0-5h5',edit:'M4 16L17 3l4 4L8 20H4zM14 6l4 4',help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.2',history:'M3 10A9 9 0 1 1 5 18M3 4v6h6m3-3v6l4 2',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6'}
+document.querySelectorAll('[data-i]').forEach(b=>b.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24"><path d="'+paths[b.dataset.i]+'"/></svg>'))
+function pop(title,body){modal.innerHTML='<div class=row><h2>'+title+'</h2><button class=icon id=close aria-label=Close>✕</button></div>'+body;$('close').onclick=()=>modal.close();if(!modal.open)modal.showModal();modal.scrollTop=0}
+function read(k,f){try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('Storage unavailable. Changes will only last this session.')}}
+const start='rnbqkbnrpppppppp'+'.'.repeat(32)+'PPPPPPPPRNBQKBNR',name=c=>c==='w'?'White':'Black',sq=i=>'abcdefgh'[i%8]+(8-(i>>3)),idx=s=>(8-Number(s[1]))*8+'abcdefgh'.indexOf(s[0]),src=p=>(p===p.toUpperCase()?'w':'b')+p.toLowerCase()+'.svg',pieces={k:'King',q:'Queen',r:'Rook',b:'Bishop',n:'Knight',p:'Pawn'}
+let side=read('side','w'),bottom=side,turn=side,B=[...start],rights='KQkq',ep='-',warnings=[],templates=read('templates',null),history=read('games',[]),lines=[],worker,selected=0,training=false
+function load(fen,title){let g=new Chess(fen);B=g.board().flat().map(p=>!p?'.':p.color==='w'?p.type.toUpperCase():p.type);[,turn,rights,ep]=g.fen().split(' ');warnings=[];change(title)}
+function fen(){return B.join('').match(/.{8}/g).map(r=>r.replace(/\.+/g,m=>m.length)).join('/')+' '+turn+' '+(rights||'-')+' '+ep+' 0 1'}
+function change(title){worker?.terminate();worker=null;lines=[];$('results').innerHTML='<p>Analyse the position to see suggested moves and replies.</p>';$('analyse').lastChild.textContent='Analyse position';if(title)$('title').textContent=title;render()}
+function render(){
+for(let id of ['side','turn']){$(id).innerHTML='';for(let c of ['w','b']){let b=document.createElement('button');b.className=(id==='side'?side:turn)===c?'on':'';b.innerHTML='<i class="dot '+name(c).toLowerCase()+'"></i>'+name(c);b.onclick=()=>{if(id==='side'){side=bottom=c;save('side',c)}turn=c;ep='-';change()};$(id).append(b)}}
+$('status').textContent=name(turn)+' to move · '+(warnings.length?warnings.length+' to review in orange':'Tap any square to edit')
+$('profile').textContent=templates?'Piece profile saved':'First scan? Teach the pieces.';$('train').textContent=templates?'Recalibrate':'Set up'
+let board=$('board');board.innerHTML=''
+for(let j=0;j<64;j++){let i=bottom==='w'?j:63-j,p=B[i],b=document.createElement('button');b.className='sq '+((j+(j>>3))%2?'dark ':'')+(warnings.includes(i)?'warn':'');b.setAttribute('aria-label',sq(i)+' '+(p==='.'?'empty':name(src(p)[0])+' '+pieces[p.toLowerCase()]));b.innerHTML=(p==='.'?'':'<img draggable=false src="'+src(p)+'" alt="">')+(j%8?'':'<span>'+sq(i)[1]+'</span>')+(j<56?'':'<span class=f>'+sq(i)[0]+'</span>');b.onclick=()=>palette(i);board.append(b)}
+if(lines.length)arrow(lines[selected].pv[0])
+}
+function palette(i){pop('Edit '+sq(i),'<div class=palette></div><button class=wide id=empty>Empty square</button>');function put(p){B[i]=p;warnings=warnings.filter(n=>n!==i);modal.close();change('Edited position')}
+for(let p of 'KQRBNPkqrbnp'){let b=document.createElement('button');b.innerHTML='<img src="'+src(p)+'" alt="'+name(src(p)[0])+' '+pieces[p.toLowerCase()]+'">';b.onclick=()=>put(p);modal.querySelector('.palette').append(b)}$('empty').onclick=()=>put('.')}
+$('flip').onclick=()=>{bottom=bottom==='w'?'b':'w';render()}
+$('reset').onclick=()=>{bottom=side;load(new Chess().fen(),'Starting position')}
+$('edit').onclick=()=>{pop('Edit board','<p>Tap a square on the board to replace or remove its piece. You can also paste a FEN position below.</p><input type=text id=fen><div class="row tools"><button id=clear>Clear board</button><button class=primary id=apply>Load FEN</button></div>');$('fen').value=fen();$('apply').onclick=()=>{try{load($('fen').value.trim(),'Imported position');modal.close()}catch(e){alert(e.message)}};$('clear').onclick=()=>{B=Array(64).fill('.');rights=ep='-';warnings=[];change('Empty board');modal.close()}}
+$('more').onclick=()=>{pop('Special moves','<p>Photos can’t show whether a king or rook moved earlier. Enable only the castling rights still available.</p>'+['White kingside','White queenside','Black kingside','Black queenside'].map((s,i)=>'<label><input type=checkbox value="'+'KQkq'[i]+'" '+(rights.includes('KQkq'[i])?'checked':'')+'>'+s+'</label><br>').join('')+'<p>En passant target after a two-square pawn move</p><input type=text id=ep maxlength=2><br><br><button class="wide primary" id=apply>Save</button>');$('ep').value=ep;$('apply').onclick=()=>{let v=$('ep').value.trim()||'-';if(!/^(-|[a-h][36])$/.test(v))return alert('Enter a target such as e3 or use -');ep=v;rights=[...modal.querySelectorAll(':checked')].map(b=>b.value).join('')||'-';modal.close();change()}}
+$('historyBtn').onclick=()=>{pop('Recent positions',history.length?'<div id=list></div><button id=forget class=quiet>Clear history</button>':'<p>Analysed positions will appear here.</p>');history.forEach(h=>{let b=document.createElement('button');b.className='entry';b.textContent=name(h.f.split(' ')[1])+' · '+h.move+' · '+new Date(h.t).toLocaleDateString();b.onclick=()=>{modal.close();load(h.f,'Saved position')};$('list').append(b)});if(history.length)$('forget').onclick=()=>{history=[];save('games',history);modal.close()}}
+$('help').onclick=()=>pop('Using KnightLens','<p>Tap Set up and photograph a standard starting position on your PC. Keep the monitor straight, with all corners visible. Align the grid to the outer squares and choose the colour nearest you.</p><p>Use Take photo for later positions with the same piece theme. Review every piece and tap squares to fix errors. Flip changes the view. Choose the turn last and check Advanced for special moves.</p><p>Use for practice and game review. Scores are from White’s perspective. Photos are processed here on your device. Piece samples and recent positions stay in browser storage.</p><p>In Safari use Share, Add to Home Screen, then Open as Web App.</p><small><a href="https://github.com/nmrugg/stockfish.js/tree/v17.1.0">Stockfish.js source</a> · <a href=gpl.txt>GPL v3</a> · <a href=chess.txt>chess.js</a> · Cburnett pieces via <a href="https://github.com/lichess-org/chessground">Chessground</a> (GPL)</small>')
+function arrow(m){
+$('arrow')?.remove();function xy(s){let i=idx(s);if(bottom==='b')i=63-i;return [i%8+.5,(i>>3)+.5]}
+let [x,y]=xy(m),[a,b]=xy(m.slice(2)),d=Math.hypot(a-x,b-y)
+$('board').insertAdjacentHTML('beforeend','<svg id=arrow viewBox="0 0 8 8"><g fill="#00e49a" opacity=".91" transform="translate('+x+' '+y+') rotate('+Math.atan2(b-y,a-x)*180/Math.PI+')"><path d="M0 -.095 H'+(d-.39)+' v-.17 L'+d+' 0 l-.39 .265 v-.17 H0Z"/><circle r=".14"/></g></svg>')}
+function show(i){selected=i;let m=lines[i].pv[0],g=new Chess(fen()),a=g.move(m),reply=lines[i].pv[1];arrow(m);$('results').innerHTML='<p>'+name(turn)+' · '+pieces[a.piece]+' from <em>'+a.from+'</em> to <em>'+a.to+'</em>'+(a.promotion?' · Promote to '+pieces[a.promotion]:'')+(reply?'<br>Likely reply · '+g.move(reply).san:'')+'</p>'
+lines.forEach((l,j)=>{let b=document.createElement('button');b.className=i===j?'chosen':'';b.innerHTML='<span>'+(j+1)+'. '+new Chess(fen()).move(l.pv[0]).san+'</span><span>'+l.score+'</span>';b.onclick=()=>show(j);$('results').append(b)})}
+$('analyse').onclick=()=>{
+change();let g,f=fen(),msg=s=>{$('results').textContent=s;$('analyse').lastChild.textContent='Analyse position'}
+try{g=new Chess(f);for(let [r,k,t] of [['K',60,63],['Q',60,56],['k',4,7],['q',4,0]])if(rights.includes(r)&&(B[k]!== (k===4?'k':'K')||B[t]!== (k===4?'r':'R')))throw Error('Check castling rights in Advanced.')
+if(g.isAttacked(sq(B.indexOf(turn==='w'?'k':'K')),turn))throw Error('The opposite king is in check. Verify whose turn it is.')
+for(let c of ['w','b']){let ps=B.filter(p=>p!=='.'&&src(p)[0]===c);if(ps.length>16||ps.filter(p=>p.toLowerCase()==='p').length>8)throw Error('Too many pieces. Check the board.')}
+if(ep!=='-'&&(B[idx(ep)]!=='.'||B[idx(ep)+(turn==='w'?8:-8)]!==(turn==='w'?'p':'P')))throw Error('Check the en passant target.')
+}catch(e){return msg(e.message)}
+if(g.isGameOver())return msg(g.isCheckmate()?'Checkmate':g.isStalemate()?'Stalemate':'Draw')
+let w=worker=new Worker('stockfish-17.1-lite-single-03e3232.js'),send=s=>w.postMessage(s),n=Math.min(3,g.moves().length),sets={}
+$('analyse').lastChild.textContent='Analysing…';$('results').textContent='Starting Stockfish…'
+function fail(){if(w===worker){clearTimeout(timer);w.terminate();msg('Engine unavailable. Check your connection and retry.')}}
+w.onerror=fail;let timer=setTimeout(fail,25000)
+w.onmessage=({data:s})=>{if(w!==worker)return
+if(s==='uciok'){send('setoption name MultiPV value '+n);send('isready')}
+if(s==='readyok'){send('position fen '+f);send('go movetime 1500')}
+let match=s.match(/depth (\d+).*multipv (\d+) score (cp|mate) (-?\d+).* pv (.+)/)
+if(match){let [,d,j,t,v,p]=match;v*=turn==='w'?1:-1;let set=sets[d]??=[];set[j-1]={pv:p.trim().split(' '),score:t==='mate'?(v>0?'White':'Black')+' mates in '+Math.abs(v):(v>=0?'+':'')+(v/100).toFixed(2)};if(set.filter(Boolean).length===n)lines=set.slice();$('results').textContent='Searching · depth '+d}
+if(s.startsWith('bestmove')){clearTimeout(timer);w.terminate();if(!lines.length)return fail();$('analyse').lastChild.textContent='Analyse position';show(0);history=[{f,move:lines[0].pv[0],t:Date.now()},...history.filter(h=>h.f!==f)].slice(0,20);save('games',history);$('output').scrollIntoView({block:'nearest',behavior:'smooth'})}}
+send('uci')}
+load('r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 1','Example position')
+function setup(){pop('Learn your pieces','<p>Set your PC board to the standard starting position with all 32 pieces. Photograph it straight on, including the four corners. Use the same theme for future scans.</p><div class="row tools"><button class=primary id=snap>Take photo</button><button id=pick>Upload</button></div>');$('snap').onclick=()=>choose('photo',true);$('pick').onclick=()=>choose('file',true)}
+function choose(id,learn){training=learn;$(id).value='';$(id).click()}
+$('train').onclick=setup
+for(let [button,input] of [['camera','photo'],['upload','file']]){
+$(button).onclick=()=>templates?choose(input,false):setup()
+$(input).onchange=e=>{let file=e.target.files[0];if(file)openPhoto(file)}
+}
+document.addEventListener('paste',e=>{let f=e.clipboardData.files[0];if(f){training=!templates;openPhoto(f)}})
+async function openPhoto(file){
+let im=new Image(),url=URL.createObjectURL(file);im.src=url
+try{await im.decode()}catch{return alert('Could not read the photo. Try a JPEG or PNG.')}finally{URL.revokeObjectURL(url)}
+let src=document.createElement('canvas'),scale=Math.min(1,2000/Math.max(im.width,im.height)),W=src.width=Math.round(im.width*scale),H=src.height=Math.round(im.height*scale),ctx=src.getContext('2d');ctx.drawImage(im,0,0,W,H)
+pop(training?'Starting position':'Align board','<p>Drag the four handles to the outer corners of the 64 squares. Exclude the border and labels.</p><canvas id=crop></canvas><div class="row tools"><label>Bottom of photo</label><select id=orientation><option value=w>White</option><option value=b>Black</option></select></div><button class="wide primary" id=read>'+(training?'Save piece profile':'Read position')+'</button>')
+$('orientation').value=side
+let c=$('crop'),g=c.getContext('2d'),pad=Math.max(W,H)*.055;c.width=W+2*pad;c.height=H+2*pad;c.style.width=Math.min(modal.clientWidth-40,innerHeight*.5*c.width/c.height)+'px'
+let s=Math.min(W,H)*.44,P=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>[W/2+x*s,H/2+y*s]),drag=-1
+function projection(){
+let [[a,b],[c,d],[e,f],[h,i]]=P,u=c-e,v=h-e,w=a-c+e-h,x=d-f,y=i-f,z=b-d+f-i,det=u*y-v*x,l=(w*y-z*v)/det,m=(u*z-x*w)/det
+return (r,t)=>[(a+(c-a+l*c)*r+(h-a+m*h)*t)/(1+l*r+m*t),(b+(d-b+l*d)*r+(i-b+m*i)*t)/(1+l*r+m*t)]}
+function draw(){g.setTransform(1,0,0,1,pad,pad);g.drawImage(src,0,0);let map=projection(),k=c.width/c.clientWidth;g.strokeStyle='#baffdc';g.lineWidth=k;g.beginPath()
+for(let i=0;i<=8;i++){g.moveTo(...map(0,i/8));g.lineTo(...map(1,i/8));g.moveTo(...map(i/8,0));g.lineTo(...map(i/8,1))}g.stroke()
+for(let p of P){g.beginPath();g.arc(...p,9*k,0,7);g.fillStyle='#7645ff';g.fill();g.lineWidth=2*k;g.stroke()}}
+function point(e){let r=c.getBoundingClientRect();return [(e.clientX-r.left)*c.width/r.width-pad,(e.clientY-r.top)*c.height/r.height-pad]}
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);let [x,y]=point(e),ds=P.map(p=>Math.hypot(p[0]-x,p[1]-y));drag=ds.indexOf(Math.min(...ds))}
+c.onpointermove=e=>{if(drag<0)return;let [x,y]=point(e);P[drag]=[Math.max(0,Math.min(W,x)),Math.max(0,Math.min(H,y))];draw()}
+c.onlostpointercapture=()=>drag=-1;draw()
+$('read').onclick=()=>{
+if(P.some(([x,y],i)=>{let [a,b]=P[(i+1)%4],[u,v]=P[(i+2)%4];return (a-x)*(v-y)-(b-y)*(u-x)<10000}))return alert('Align all corners in order or use a larger photo.')
+let map=projection(),data=ctx.getImageData(0,0,W,H).data,rev=$('orientation').value==='b'
+let samples=Array.from({length:64},(_,i)=>{let j=rev?63-i:i,vals=[],bg=[]
+for(let y=0;y<24;y++)for(let x=0;x<24;x++){let sum=0
+for(let u of [.25,.75])for(let v of [.25,.75]){let [a,b]=map((j%8+(x+u)/24)/8,((j>>3)+(y+v)/24)/8),k=(Math.floor(b)*W+Math.floor(a))*4;sum+=(data[k]+2*data[k+1]+data[k+2])/16}
+vals.push(sum);if((x<5||x>18)&&(y<6||y>20))bg.push(sum)}
+let median=bg.sort((a,b)=>a-b)[bg.length>>1]
+return vals.map((v,k)=>{let x=k%24,y=Math.floor(k/24);return x<1||x>22||y<1||y>22?0:Math.round(Math.sign(v-median)*Math.min(1,Math.max(0,Math.abs(v-median)-12)/65)*100)})})
+if(training){
+if(samples.filter((a,i)=>start[i]!=='.'&&energy(a)>12).length<28||samples.filter((a,i)=>start[i]==='.'&&energy(a)>15).length>5)return alert('Starting position unclear. Check the grid, lighting and all 32 pieces.')
+templates=samples;save('templates',samples);side=bottom=rev?'b':'w';save('side',side);modal.close();load(new Chess().fen(),'Starting position');$('profile').textContent='Ready for your next photo';return}
+warnings=[];B=samples.map((a,i)=>{if(energy(a)<9)return '.'
+let scores={}
+templates.forEach((b,j)=>{let p=start[j];if(p==='.')return;let score=compare(a,b);scores[p]=Math.max(scores[p]||0,score)})
+let [[p,v],[,second]]=Object.entries(scores).sort((a,b)=>b[1]-a[1]);if(v<.74||v-second<.045)warnings.push(i);return v<.29?'.':p})
+turn=side;bottom=rev?'b':'w';rights=B.join('')===start?'KQkq':'-';ep='-';modal.close();change('Scanned position');$('board').scrollIntoView({block:'nearest'})}
+}
+function energy(a){return a.reduce((s,v)=>s+v*v,0)/10000}
+function compare(a,b){let best=0,den=Math.sqrt(energy(a)*energy(b))*10000
+for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){let s=0;for(let k=25;k<551;k++)s+=a[k]*b[k+dy*24+dx];best=Math.max(best,s/(den||1))}return best}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
