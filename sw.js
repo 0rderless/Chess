@@ -1,6 +1,6 @@
-const assets=["./", "./bp.svg", "./bn.svg", "./wn.svg", "./bk.svg", "./wb.svg", "./bq.svg", "./wr.svg", "./gpl.txt", "./icon.png", "./wk.svg", "./manifest.webmanifest?v=7", "./app.js?v=7","./gemini.js?v=7", "./stockfish-17.1-lite-single-03e3232.wasm", "./stockfish-17.1-lite-single-03e3232.js", "./chess.txt", "./bb.svg", "./wq.svg", "./br.svg", "./wp.svg", "./chess.js", "./index.html"]
+const assets=["./", "./bp.svg", "./bn.svg", "./wn.svg", "./bk.svg", "./wb.svg", "./bq.svg", "./wr.svg", "./gpl.txt", "./icon.png", "./wk.svg", "./manifest.webmanifest?v=8", "./app.js?v=8","./gemini.js?v=8", "./stockfish-17.1-lite-single-03e3232.wasm", "./stockfish-17.1-lite-single-03e3232.js", "./chess.txt", "./bb.svg", "./wq.svg", "./br.svg", "./wp.svg", "./chess.js", "./index.html"]
 const base=self.registration.scope
-const key='knightlens-v7:'+base
+const key='knightlens-v8:'+base
 const addresses=new Set(assets.map(a=>new URL(a,base).href))
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(key)
