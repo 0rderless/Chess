@@ -6,7 +6,7 @@ A mobile chess position scanner for practice and game review. Serve this folder 
 2. Align the grid to the board, select the side at the bottom and save.
 3. Photograph a position using the same theme. Check the pieces, turn and special move rights before analysing. Tap any square to correct it.
 
-Photos are processed locally. The browser stores the piece profile and recent positions.
+Local scanning processes photos on the device. For optional Gemini scanning, open **Gemini AI**, enter your own key, and choose **Remember on this device** only in a trusted browser. **Send to Gemini** sends the selected board area directly to Google and may incur API charges. Review the pieces before analysis. Use **Forget key** to remove the saved credential. Scripts on the same origin can access saved credentials. The browser stores the piece profile and recent positions.
 
 ## Credits
 
