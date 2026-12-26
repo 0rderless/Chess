@@ -1,6 +1,6 @@
 import {Chess} from './chess.js'
 const $=id=>document.getElementById(id),files='abcdefgh',other=c=>c==='w'?'b':'w',colour=c=>c==='w'?'White':'Black'
-const paths={plus:'M5 12h14M12 5v14',help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.2',bulb:'M9 18h6M10 21h4M9 15C9 13 5 12 5 8a7 7 0 1 1 14 0c0 4-4 5-4 7Z',undo:'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12h-3',flip:'M4 10a8 8 0 0 1 14-4l2 2V3m0 5h-5M20 14a8 8 0 0 1-14 4l-2-2v5m0-5h5',settings:'M4 7h5m4 0h7M4 17h8m4 0h4M13 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0'}
+const paths={play:'M5 3L21 12L5 21Z',stop:'M4 4H20V20H4Z',plus:'M5 12h14M12 5v14',help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.2',bulb:'M9 18h6M10 21h4M9 15C9 13 5 12 5 8a7 7 0 1 1 14 0c0 4-4 5-4 7Z',undo:'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12h-3',flip:'M4 10a8 8 0 0 1 14-4l2 2V3m0 5h-5M20 14a8 8 0 0 1-14 4l-2-2v5m0-5h5',settings:'M4 7h5m4 0h7M4 17h8m4 0h4M13 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0'}
 const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
 document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon)))
 const names='Pip Moss Dot Kip Basil Finn Pebble Hazel Echo Sage Jasper River Ember Nova Scout Orion Atlas Luna Comet Zenith Titan Vega Onyx Helix Apex'.split(' ')
@@ -52,12 +52,39 @@ function paint(){
  }
  showArrow()
 }
+let auto=false,autoTimer
+function stopAuto(){
+ clearTimeout(autoTimer)
+ if(auto)reveal=false
+ auto=false
+}
+function autoStep(){
+ clearTimeout(autoTimer)
+ if(!auto||!mine()||!hint||modal.open)return
+ const id=epoch,move=hint
+ autoTimer=setTimeout(()=>{
+  if(auto&&mine()&&id===epoch&&move===hint&&!modal.open)play(move)
+ },450)
+}
+$('auto').onclick=()=>{
+ if(auto)stopAuto()
+ else if(!finished&&!notice){
+  auto=true;reveal=true;selected='';options=[];drag=null
+  autoStep()
+ }
+ paint();status()
+}
+modal.addEventListener('close',autoStep)
 function status(){
- $('hint').disabled=!mine()||!!notice
- $('hint').lastChild.textContent=reveal&&hint?'Hide move':reveal?'Finding move…':'Best move'
+ $('auto').disabled=!!finished||!!notice
+ $('auto').setAttribute('aria-pressed',String(auto))
+ $('auto').innerHTML=auto?icon('stop')+'Stop':icon('play')+'Auto play'
+
+ $('hint').disabled=auto||!mine()||!!notice
+ $('hint').lastChild.textContent=auto?'Best move':reveal&&hint?'Hide move':reveal?'Finding move…':'Best move'
  $('message').textContent=finished||notice||(!mine()?names[level-1]+' is thinking…':reveal&&hint?
   (hint.san.endsWith('#')?'Checkmate · ':hint.mate>0?'Mate in '+hint.mate+' · ':'')+pieceNames[hint.piece]+' from '+hint.from+' to '+hint.to+(hint.promotion?' · Promote to '+pieceNames[hint.promotion]:'')+' ('+hint.san+')':
-  reveal?'Checking the strongest continuation…':game.inCheck()?'You’re in check. Protect your king.':hint?'Move ready. Tap Best move for a hint.':'Tap a piece to see its legal moves.')
+  auto?'Auto play · Stockfish is choosing your move…':reveal?'Checking the strongest continuation…':game.inCheck()?'You’re in check. Protect your king.':hint?'Move ready. Tap Best move for a hint.':'Tap a piece to see its legal moves.')
  showArrow()
 }
 function render(){
@@ -78,7 +105,7 @@ function render(){
  status()
 }
 function tap(s){
- if(!mine()||!s)return
+ if(auto||!mine()||!s)return
  const possible=options.filter(m=>m.to===s)
  if(possible.length>1){
   pop('Promote pawn','<div class=promotion>'+possible.map(m=>'<button aria-label="'+pieceNames[m.promotion]+'">'+img({type:m.promotion,color:me})+'</button>').join('')+'</div>')
@@ -87,7 +114,7 @@ function tap(s){
  else{selected=selected!==s&&game.get(s)?.color===me?s:'';options=legal.filter(m=>m.from===selected);paint()}
 }
 board.onpointerdown=e=>{
- if(!mine()||!e.isPrimary||e.button!==0)return
+ if(auto||!mine()||!e.isPrimary||e.button!==0)return
  const s=e.target.closest('.cell')?.dataset.square
  if(!s)return
  board.setPointerCapture(e.pointerId)
@@ -112,7 +139,7 @@ board.onpointercancel=()=>{drag=null;paint()}
 function play(m){game.move(m);refresh()}
 $('hint').onclick=()=>{reveal=!reveal;status()}
 $('flip').onclick=()=>{view=other(view);render()}
-$('undo').onclick=()=>{do{game.undo()}while(game.turn()!==me&&game.history().length);refresh()}
+$('undo').onclick=()=>{stopAuto();do{game.undo()}while(game.turn()!==me&&game.history().length);refresh()}
 let engine,ready=false,busy=false,pending=null,current=null,watchdog,attempt=0
 const send=s=>engine.postMessage(s)
 const uci=m=>m.from+m.to+(m.promotion||'')
@@ -120,7 +147,7 @@ function fail(){
  clearTimeout(watchdog);engine?.terminate();engine=null;ready=busy=false;current=null
  if(finished)return
  if(attempt++<1){search();return}
- notice='Stockfish could not load. Reconnect and reload to retry.'
+ stopAuto();notice='Stockfish could not load. Reconnect and reload to retry.'
  status()
  if(!mine())botMove(casual(legal),epoch)
 }
@@ -134,7 +161,7 @@ function pump(){
 }
 function search(){
  const coach=mine()
- pending={epoch,coach,skill:coach?20:Math.max(0,level-5),ms:coach?2000:level===25?2600:Math.round(180+level*level*2),mate:null}
+ pending={epoch,coach,skill:coach?20:Math.max(0,level-5),ms:coach?3200:level===25?2600:Math.round(180+level*level*2),mate:null}
  if(!engine){
   try{engine=new Worker('stockfish-17.1-lite-single-03e3232.js')}catch{return fail()}
   const w=engine
@@ -156,7 +183,7 @@ function search(){
     const m=legal.find(a=>uci(a)===s.split(' ')[1])
     if(!m)return fail()
     attempt=0
-    if(job.coach){hint={...m,mate:uci(m)===job.pv?job.mate:null};status()}
+    if(job.coach){hint={...m,mate:uci(m)===job.pv?job.mate:null};status();autoStep()}
     else botMove(m,job.epoch)
    }
    pump()
@@ -174,16 +201,17 @@ function botMove(m,id){timer=setTimeout(()=>{if(id===epoch&&!finished&&!mine())p
 function refresh(){
  epoch++;clearTimeout(timer);pending=null
  if(busy)send('stop')
- selected='';drag=null;options=[];hint=null;notice='';reveal=false
- history=game.history({verbose:true});finished=ending();legal=finished?[]:game.moves({verbose:true})
+ selected='';drag=null;options=[];hint=null;notice='';reveal=auto
+ history=game.history({verbose:true});finished=ending();if(finished)stopAuto();legal=finished?[]:game.moves({verbose:true})
  save();render()
  if(finished)return
  const mate=legal.find(m=>m.san.endsWith('#'))
- if(mine()&&mate){hint={...mate,mate:1};status();return}
+ if(mine()&&mate){hint={...mate,mate:1};status();autoStep();return}
  if(!mine()&&level<=4&&Math.random()<[0,1,.85,.6,.35][level]){botMove(casual(legal),epoch);return}
  search()
 }
 function choose(){
+ stopAuto();status()
  let l=level,c=me
  pop('New game','<div id=preview></div><div class=levelgrid>'+names.map((_,i)=>'<button data-l="'+(i+1)+'">'+(i+1)+'</button>').join('')+'</div><p id=grade></p><strong>Play as</strong><div class=choose><button data-c=w>'+img({color:'w',type:'k'})+'White</button><button data-c=b>'+img({color:'b',type:'k'})+'Black</button><button data-c=r>Random</button></div><button class=primary id=start>Start game</button>'+(history.length&&!finished?'<p>Starting a game replaces this position.</p>':''))
  function select(){
@@ -196,9 +224,9 @@ function choose(){
   })
  }
  select()
- $('start').onclick=()=>{level=l;me=view=c==='r'?random(['w','b']):c;game=new Chess();modal.close();attempt=0;refresh()}
+ $('start').onclick=()=>{stopAuto();level=l;me=view=c==='r'?random(['w','b']):c;game=new Chess();modal.close();attempt=0;refresh()}
 }
 $('opponent').onclick=$('new').onclick=choose
-$('help').onclick=()=>pop('KnightLens · v9','<p>Tap a piece and its destination, or drag it. Choose New game to select a bot or change sides.</p><p>Best move shows a suggestion for your current position. Stockfish searches on your turn. A mate count shows how many moves the winning side needs against best defence. Other suggestions cannot guarantee a win.</p><p>Take back undoes your move and the reply. Your current game saves in this browser.</p><p>Levels 1–4 include random moves. Levels 5–25 use Stockfish skill 0–20. These levels are not Elo ratings.</p><small><a href="https://github.com/nmrugg/stockfish.js">Stockfish.js 17.1 source</a> · <a href="gpl.txt">GPL v3</a> · <a href="chess.txt">chess.js</a> · Cburnett pieces via <a href="https://github.com/lichess-org/chessground">Chessground</a> (GPL)</small>')
+$('help').onclick=()=>pop('KnightLens · v10','<p>Tap a piece and its destination, or drag it. Choose New game to select a bot or change sides.</p><p>Best move shows a suggestion for your current position. Stockfish searches on your turn. A mate count shows how many moves the winning side needs against best defence. Other suggestions cannot guarantee a win.</p><p>Auto play makes your moves at Stockfish skill 20, regardless of the opponent level. It plays an immediate checkmate when available. Tap Stop to take over. Opening New game, taking back or reloading also stops it.</p><p>Take back undoes your move and the reply. Your current game saves in this browser.</p><p>Levels 1–4 include random moves. Levels 5–25 use Stockfish skill 0–20. These levels are not Elo ratings.</p><small><a href="https://github.com/nmrugg/stockfish.js">Stockfish.js 17.1 source</a> · <a href="gpl.txt">GPL v3</a> · <a href="chess.txt">chess.js</a> · Cburnett pieces via <a href="https://github.com/lichess-org/chessground">Chessground</a> (GPL)</small>')
 refresh()
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{})
